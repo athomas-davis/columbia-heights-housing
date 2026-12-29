@@ -6,18 +6,19 @@
 <meta name="theme-color" content="#161d38">
 <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/fonts.css">
-<link rel="stylesheet" href="css/app.css?v=2">
+<link rel="stylesheet" href="css/leaflet.css">
+<link rel="stylesheet" href="css/app.css?v=3">
 </head><body>
 <a class="skip" href="#top">Skip to content</a>
 <header class="top"><div class="wrap"><a href="#top" aria-label="Columbia Heights Housing, top of page"><img src="img/logo-reversed.svg?v=1" alt="Columbia Heights Housing" height="60"></a>
-<nav aria-label="Sections"><a href="#maps">Zoning and maps</a><a href="#cost">Cost</a><a href="#renters">Renters</a><a href="#affordable">Affordable homes</a><a href="#building">Building</a><a href="#homes">Homes</a><a href="#districts">Districts</a></nav></div></header>
+<nav aria-label="Sections"><a href="#maps">Maps and zoning</a><a href="#cost">Cost</a><a href="#renters">Renters</a><a href="#affordable">Affordable homes</a><a href="#building">Building</a><a href="#homes">Homes</a><a href="#districts">Districts</a></nav></div></header>
 <main id="top">
 <section class="hero"><div class="wrap"><div class="say"><h1><span>Columbia Heights</span>Housing</h1><div class="rulebar"></div><p>What is here, what it costs, what is being built, and what the zoning allows.</p>
 <div class="look"><label for="q">Look up an address</label><input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Try 3100 14th Street" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list"><ul id="hits" role="listbox" aria-label="Matching addresses"></ul></div><div class="found" id="found" aria-live="polite"></div></div>
-<div class="heromap" id="heromap"></div></div></section>
+<div class="heromap street" id="heromap"></div></div></section>
 <svg class="swoosh" viewBox="0 0 1440 88" preserveAspectRatio="none" aria-hidden="true"><path fill="#ad4027" d="M0 0h1440v28C1120 90 720 82 420 54 250 38 110 37 0 52z"/><path fill="#dfecee" d="M0 0h1440v14C1100 74 740 70 430 43 260 29 110 28 0 42z"/></svg>
 <section class="glance"><div class="wrap" id="glance"></div></section>
-<section class="sec" id="maps"><div class="wrap"><h2 class="big">Zoning and maps</h2><p class="lead" id="maplead"></p><div class="pickl" id="layers" role="group" aria-label="Choose a map"></div><div class="atlas"><div class="fig" id="map"></div><div class="panel" id="panel"></div></div><div id="zones"></div><div id="cases"></div></div></section>
+<section class="sec" id="maps"><div class="wrap"><h2 class="big">Maps and zoning</h2><p class="lead" id="maplead"></p><div class="pickl" id="layers" role="group" aria-label="Choose a map"></div><div class="atlas"><div class="fig"><div id="map" role="region" aria-label="Map of Columbia Heights. The same information is in the lists and tables on this page."></div></div><div class="panel" id="panel"></div></div><div id="zones"></div><div id="cases"></div></div></section>
 <section class="sec tint" id="cost"><div class="wrap"><h2 class="big">What it costs</h2><p class="lead" id="costlead"></p><div id="costs"></div></div></section>
 <section class="sec" id="renters"><div class="wrap"><h2 class="big">Renters</h2><p class="lead" id="rentlead"></p><div id="rents"></div></div></section>
 <section class="sec tint" id="affordable"><div class="wrap"><h2 class="big">Affordable homes</h2><p class="lead" id="afflead"></p><div id="affs"></div></div></section>
@@ -28,5 +29,5 @@
 </main>
 <footer><div class="wrap"><img src="img/anc1a.png" alt="Advisory Neighborhood Commission 1A" width="84" height="84"><p>Advisory Neighborhood Commission 1A<br>Columbia Heights, Washington, DC<br><a href="https://www.anc1a.org">anc1a.org</a></p><p>Figures come from DC agencies and the U.S. Census Bureau. See also <a href="https://columbiaheightsdata.com/">Columbia Heights Data</a>.</p></div></footer>
 <div id="tip" hidden></div>
-<script src="js/app.js?v=3"></script>
+<script src="js/leaflet.js"></script><script src="js/houses.js?v=1"></script><script src="js/app.js?v=4"></script>
 </body></html>
