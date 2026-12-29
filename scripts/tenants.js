@@ -1,0 +1,59 @@
+/* Rent control, housing code violations and evictions.
+   The source files name owners and give tenants' unit numbers. Those are read here, counted, and dropped: nothing
+   returned from this file has a person's name, a unit number, a court case number, or the address of an eviction. */
+const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process'), wait = ms => new Promise(r => setTimeout(r, ms));
+const REGISTRY = 'https://rccd-rentregistry-export-prod-c4c8bndgambyfxg8.eastus-01.azurewebsites.net/api/ListExports', DOB = 'https://dataviz1.dc.gov/t/OCTO/views/DOBPublicDashboard/ViolationsAbatementLVT.csv', OTA = 'https://ota.dc.gov/page/';
+async function get(url, ms = 300000) { let last; for (let i = 0; i < 5; i++) { try { const r = await fetch(url, { headers: { 'user-agent': 'columbia-heights-housing data job' }, signal: AbortSignal.timeout(ms) }); if (r.ok) return Buffer.from(await r.arrayBuffer()); last = 'HTTP ' + r.status; } catch (e) { last = e.message; } await wait(4000 * (i + 1)); } throw new Error(url.split('?')[0] + ': ' + last); }
+// CSV as rows, keeping only the named columns so names never leave this function
+function pick(text, cols) {
+  const at = []; let head = null, row = [], f = '', q = false; const out = [], done = () => { if (!head) { head = row; cols.forEach(c => { const i = (Array.isArray(c) ? c : [c]).map(n => head.indexOf(n)).find(i => i >= 0); if (i === undefined) throw new Error('Column missing: ' + c); at.push(i); }); } else if (row.length > 1) out.push(at.map(i => row[i] || '')); row = []; };
+  for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n') { row.push(f.replace(/\r$/, '')); f = ''; done(); } else f += c; }
+  if (f || row.length) { row.push(f); done(); } return out;
+}
+const TYPES = { ST: 'STREET', STREET: 'STREET', STR: 'STREET', AVE: 'AVENUE', AVENUE: 'AVENUE', AV: 'AVENUE', RD: 'ROAD', ROAD: 'ROAD', PL: 'PLACE', PLACE: 'PLACE', TER: 'TERRACE', TERR: 'TERRACE', TERRACE: 'TERRACE', CT: 'COURT', COURT: 'COURT', DR: 'DRIVE', DRIVE: 'DRIVE', LN: 'LANE', LANE: 'LANE', BLVD: 'BOULEVARD', CIR: 'CIRCLE', SQ: 'SQUARE' };
+const ORD = { FIRST: '1ST', SECOND: '2ND', THIRD: '3RD', FOURTH: '4TH', FIFTH: '5TH', SIXTH: '6TH', SEVENTH: '7TH', EIGHTH: '8TH', NINTH: '9TH', TENTH: '10TH', ELEVENTH: '11TH', TWELFTH: '12TH', THIRTEENTH: '13TH', FOURTEENTH: '14TH', FIFTEENTH: '15TH', SIXTEENTH: '16TH' };
+// "1460 Irving St. NW #403" becomes "1460 IRVING STREET NW"; the unit is dropped
+function street(s, quad) { const w = String(s).toUpperCase().replace(/[.,]/g, ' ').replace(/#.*/, ' ').replace(/\b(APT|UNIT|APARTMENT|STE|SUITE)\b.*/, ' ').trim().split(/\s+/); let k = -1; for (let i = 2; i < w.length; i++) if (TYPES[w[i]]) { k = i; break; } if (k < 0 || !/^\d/.test(w[0])) return null; const q = quad || w.slice(k + 1).find(x => /^(NW|NE|SW|SE)$/.test(x)) || ''; return [w[0]].concat(w.slice(1, k).map(x => ORD[x] || x), TYPES[w[k]], q).join(' ').trim(); }
+
+async function rent(places, say) {
+  const X = JSON.parse(await get(REGISTRY)), file = k => { const l = (X[k] || []).slice().sort((a, b) => a.lastModified < b.lastModified ? 1 : -1)[0]; if (!l) throw new Error('No ' + k + ' file'); return l; }, A0 = file('registered_accommodations');
+  const reg = new Map(pick((await get(file('registrations').url)).toString(), ['Registration Id', 'Status', 'Status Code', 'Created On']).map(r => [r[0], r]));
+  const acc = new Map(pick((await get(A0.url)).toString(), ['Registered Accommodation Id', 'Registration Lookup Value', 'State Code', 'Ward', 'Latitude', 'Longitude', 'MAR Address ID', 'Exempt', 'Ex. A (a1)', 'Ex. B (a2)', 'C. Small landlord (§ 2.05(a)(3))', 'Ex. D (a4)', 'Ex. E (a5)', 'Ex. F (a6)', 'Ex. G (a7)', 'Has Units']).map(r => [r[0], r]));
+  const raw = await get(file('housing_accommodation_units').url, 900000), units = pick(raw.toString(), ['dhcd_registeredaccommodationlookup_value', 'State Code', 'Exempt', 'Ex. A (a1)', 'Ex. B (a2)', 'Ex. C (a3)', 'Ex. D (a4)', 'Ex. E (a5)', 'Ex. F (a6)', 'Ex. G (a7)', 'Vacant']);
+  const live = a => { const r = reg.get(a[1]); return r && r[1] === '3' && r[2] === '1' && a[2] === '0'; }, had = new Set(), W = {}, kinds = ['a', 'b', 'c', 'd', 'e', 'f', 'g'], o = { asof: A0.lastModified.slice(0, 10), homes: 0, stable: 0, why: {}, smd: {}, buildings: {} };
+  const add = (a, flags, exempt) => { const w = a[3] || 'Unassigned', t = W[w] = W[w] || { n: 0, stable: 0 }; t.n++; if (!exempt) t.stable++; const p = places.at(+a[5], +a[4], a[6]); if (!p) return; o.homes++; const s = o.smd[p.smd] = o.smd[p.smd] || { n: 0, stable: 0 }, b = p.address && (o.buildings[p.address] = o.buildings[p.address] || { smd: p.smd, x: p.x, y: p.y, n: 0, stable: 0 }); s.n++; if (b) b.n++; if (!exempt) { o.stable++; s.stable++; if (b) b.stable++; } else { const k = flags.length > 1 ? 'many' : flags[0] || 'other'; o.why[k] = (o.why[k] || 0) + 1; } };
+  const up = a => [a[8], a[9], a[10], a[11], a[12], a[13], a[14]];
+  units.forEach(u => { const a = acc.get(u[0]); if (!a || u[1] !== '0' || !live(a)) return; had.add(u[0]); let f = kinds.filter((k, i) => u[3 + i] === '1'); if (!f.length) f = kinds.filter((k, i) => up(a)[i] === '1'); add(a, f, u[2] === '1' || a[7] === '1' || f.length > 0); });
+  acc.forEach((a, id) => { if (had.has(id) || !live(a)) return; const f = kinds.filter((k, i) => up(a)[i] === '1'); add(a, f, a[7] === '1' || f.length > 0); });   // houses and single condos have no unit rows
+  o.wards = W; say('rent control: ' + JSON.stringify({ here: [o.homes, o.stable], why: o.why, wards: W })); o.buildings = Object.entries(o.buildings).filter(([, b]) => b.n > 4).map(([a, b]) => [a, b.smd, b.stable, b.n, b.x, b.y]).sort((p, q) => q[2] - p[2]); return o;
+}
+
+// The property maintenance code, by section, in plain words
+const KINDS = [[/302\.5/, 'Rodents and insects'], [/305\.4/, 'Stairs and floors'], [/305\.(3|1|2|6)/, 'Damaged walls, ceilings, doors and floors'], [/309/, 'Rodents and insects'], [/704|703|705|702|1103|907|906/, 'Fire safety and smoke alarms'], [/310/, 'Carbon monoxide alarms'], [/304\.(13|14|15|18)/, 'Windows, screens and locks'], [/304|303/, 'Outside walls, roofs and porches'], [/302/, 'Yards, trash and grounds'], [/308/, 'Garbage storage'], [/50[2-7]/, 'Plumbing and water'], [/602|603|606/, 'Heat, appliances and elevators'], [/604|605/, 'Electrical'], [/403/, 'Air and ventilation'], [/40[24]/, 'Light and crowding'], [/301|108|107/, 'Vacant or unsafe buildings']];
+async function violations(places, was, say) {
+  const R = pick((await get(DOB)).toString(), ['CAP', 'Violation', 'Violation Address', 'Created Date', 'Fine Amount']); if (R.length < 100) throw new Error('Only ' + R.length + ' violations came back');
+  const o = { read: new Date().toISOString().slice(0, 10), dc: R.length, from: null, n: 0, fines: 0, months: {}, kinds: {}, smd: {}, places: {}, log: (was && was.log) || {} }, day = s => { const m = s.match(/^(\d+)\/(\d+)\/(\d{4})/); return m ? m[3] + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0') : null; }; let miss = 0;
+  R.forEach(r => { const d = day(r[3]); if (d && (!o.from || d < o.from)) o.from = d; const a = street(r[2]), p = a && places.address(a); if (!p) { if (/NW\s*$/.test(r[2]) && !a) miss++; return; } const c = (r[1].match(/\d{3,4}(?:\.\d+)*/g) || []).filter(x => x !== '2006').join(' '), k = (KINDS.find(q => q[0].test(c.split(' ')[0] || '')) || [0, 'Other'])[1], f = +r[4].replace(/[$,"]/g, '') || 0; o.n++; o.fines += f; o.months[d.slice(0, 7)] = (o.months[d.slice(0, 7)] || 0) + 1; o.kinds[k] = (o.kinds[k] || 0) + 1; o.smd[p.smd] = (o.smd[p.smd] || 0) + 1; const b = o.places[a] = o.places[a] || { smd: p.smd, x: p.x, y: p.y, n: 0, last: '', kinds: {} }; b.n++; if (d > b.last) b.last = d; b.kinds[k] = (b.kinds[k] || 0) + 1; });
+  const fy = +o.from.slice(0, 4) + (o.from.slice(5, 7) > '09' ? 1 : 0); o.fy = fy; o.log = Object.assign({}, o.log, { [o.read]: [fy, o.n] });
+  o.places = Object.entries(o.places).map(([a, b]) => [a, b.smd, b.n, b.last, Object.entries(b.kinds).sort((p, q) => q[1] - p[1]).slice(0, 3).map(q => q[0]), b.x, b.y]).sort((p, q) => q[3] < p[3] ? -1 : q[3] > p[3] ? 1 : q[2] - p[2]); say('violations: DC ' + o.dc + ', here ' + o.n + ' at ' + o.places.length + ' addresses, unreadable NW addresses ' + miss + ' ' + JSON.stringify([o.months, o.kinds, o.smd])); return o;
+}
+
+const links = html => [...new Set([...html.matchAll(/href="([^"]+\.pdf[^"]*)"/gi)].map(m => new URL(m[1].replace(/&amp;/g, '&'), 'https://ota.dc.gov').href))].filter(u => /evict|scheduled/i.test(u));
+async function pdf(url) { const f = path.join(os.tmpdir(), 'ota.pdf'); fs.writeFileSync(f, await get(url)); try { return execFileSync('pdftotext', ['-layout', f, '-']).toString(); } finally { fs.unlinkSync(f); } }
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+async function evictions(places, was, say) {
+  const o = { read: new Date().toISOString().slice(0, 10), done: Object.assign({}, was && was.done) };
+  // carried out and canceled, by ward and month
+  // Each ward row reads canceled, carried out, postponed. The two sums must match the report's own total line.
+  for (const u of links((await get(OTA + 'monthly-eviction-data')).toString())) { const name = decodeURIComponent(u.split('/').pop()).toUpperCase(); try {
+    const L = (await pdf(u)).split('\n').filter(x => x.trim()), y = L.join(' ').match(/\b(20\d\d)\b/), M = /(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)/, m = name.match(M) || L[0].toUpperCase().match(M); if (!y || !m) throw new Error('no month');   // one report's heading names the wrong month, so the file name decides
+    const key = y[1] + '-' + String(MON.indexOf(m[1]) + 1).padStart(2, '0'), head = L.find(x => /CANCEL.*EXECUT/i.test(x)); if (!head) throw new Error('the columns changed'); if (o.done[key]) continue;
+    const at = L.indexOf(head), W = {}; L.slice(at + 1).forEach(x => { const n = x.trim().split(/\s+/); if (/^[1-8]$/.test(n[0]) && n.length > 2 && !W[n[0]] && n.every(v => /^\d+$/.test(v))) W[n[0]] = [+n[1], +n[2]]; });
+    const S = [0, 1].map(i => Object.values(W).reduce((s, v) => s + v[i], 0)), sum = L.slice(at + 1).map(x => x.trim().split(/\s+/).map(Number)).some(n => n[0] === S[0] && n[1] === S[1]); if (Object.keys(W).length !== 8 || !sum) throw new Error('the rows do not add up to the total'); o.done[key] = { ward: W[1], dc: S };
+  } catch (e) { say('  monthly report skipped: ' + name + ' ' + e.message); } }
+  // still to come: each case on the marshals' lists counts once, on its latest date
+  const last = new Map(); let nw = 0, read = 0; for (const u of links((await get(OTA + 'scheduled-evictions')).toString())) for (const x of (await pdf(u)).split('\n')) { const c = x.match(/(\d{3,6}-\d{2})\b/), d = x.match(/(\d{1,2})\/{1,2}(\d{1,2})\/(\d{4})/), q = x.match(/\s(NW|NE|SW|SE)\s/); if (!c || !d || !q) continue; const on = d[3] + '-' + d[1].padStart(2, '0') + '-' + d[2].padStart(2, '0'), a = street(x.slice(c.index + c[0].length, q.index), q[1]); if (q[1] === 'NW') { nw++; if (a) read++; } const w = last.get(c[1]); if (!w || on > w[0]) last.set(c[1], [on, !!(a && places.address(a))]); }
+  if (last.size < 50 || read < nw * .8) throw new Error('The scheduled lists could not be read'); const ahead = [...last.values()].filter(v => v[0] >= o.read); o.ahead = { here: ahead.filter(v => v[1]).length, dc: ahead.length, until: ahead.reduce((m, v) => v[0] > m ? v[0] : m, o.read) }; say('  northwest rows ' + nw + ', addresses read ' + read);
+  say('evictions: ' + JSON.stringify(o)); return o;
+}
+module.exports = { rent, violations, evictions, street };

@@ -1,0 +1,9 @@
+/* Street lines for the maps. Streets hardly change, so this is kept in data/streets.json and read only when missing. */
+const cfg = require('../js/config.js');
+module.exports = async function (box, say) {
+  const base = 'https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Transportation_WebMercator/MapServer', ask = async (u, p) => { for (let i = 0; i < 6; i++) { try { const r = await fetch(u, { method: 'POST', body: new URLSearchParams({ f: 'json', ...p }), signal: AbortSignal.timeout(40000) }), j = await r.json(); if (!j.error) return j; } catch (e) {} await new Promise(r => setTimeout(r, 1500 * (i + 1))); } throw new Error('streets'); };
+  const m = await ask(base, {}); say(m.layers.filter(l => /road|street|center|block/i.test(l.name)).map(l => l.id + ' ' + l.name).join('; '));
+  const l = m.layers.find(l => /^Roadway Block$/i.test(l.name)) || m.layers.find(l => /centerline/i.test(l.name)); say('using ' + l.id + ' ' + l.name); const out = {}; const pad = .0012, g = [box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad];
+  for (let at = 0; ; at += 1000) { const j = await ask(base + '/' + l.id + '/query', { where: '1=1', outFields: '*', returnGeometry: 'true', outSR: 4326, geometryPrecision: 5, geometry: g.join(), geometryType: 'esriGeometryEnvelope', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', resultOffset: at, resultRecordCount: 1000, orderByFields: 'OBJECTID' }); if (!at) say(JSON.stringify(j.features[0].attributes).slice(0, 900)); j.features.forEach(f => { const a = f.attributes, n = [a.ROUTENAME || a.STREETNAME || a.STREET_NAME || a.FULLNAME || a.REGISTEREDNAME, a.ROUTENAME ? '' : a.STREETTYPE || a.STREET_TYPE].filter(Boolean).join(' ').trim(); (out[n] = out[n] || []).push(...f.geometry.paths); }); if (j.features.length < 1000 && !j.exceededTransferLimit) break; }
+  say(Object.keys(out).join(', ')); return out;
+};

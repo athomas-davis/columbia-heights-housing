@@ -1,0 +1,31 @@
+name: Housing figures
+on:
+  schedule: [{ cron: '40 17 * * *' }]   # every day, after DOB's morning refresh
+  workflow_dispatch:
+    inputs: { all: { description: 'Read everything again', type: boolean, default: false } }
+permissions: { contents: write }
+concurrency: housing
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: echo "month=$(date +%Y-%m)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with: { path: .cache, key: "census-${{ env.month }}-none", restore-keys: "census-${{ env.month }}-" }
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y poppler-utils   # reads the eviction reports, which are PDFs
+      - run: node scripts/refresh.js ${{ inputs.all && '--all' || '' }}
+      - if: always() && hashFiles('.cache/**') != ''
+        uses: actions/cache/save@v4
+        with: { path: .cache, key: "census-${{ env.month }}-${{ github.run_id }}" }
+      - if: always()
+        run: |
+          git config user.name "housing figures"
+          git config user.email "actions@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -m "Housing figures"
+          git pull --rebase -q
+          git push
